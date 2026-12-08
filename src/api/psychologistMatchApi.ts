@@ -1,4 +1,5 @@
 import { config } from "@/config/env";
+import { surnameRefusal } from "../lib/clientSurname";
 
 const isServer = typeof window === 'undefined';
 const BASE_URL = isServer ? config.apiBaseUrl : "/api/proxy";
@@ -34,6 +35,8 @@ export interface BookingSuggestion {
   note?: string;
   clientName?: string;
   clientPhone?: string;
+  /** Специалист/центр просит у клиента фамилию. */
+  requireClientSurname?: boolean;
 }
 
 export interface StartResponse {
@@ -189,7 +192,7 @@ export async function createBooking(
 
   if (!response.ok) {
     const errorData = await response.json().catch(() => ({ message: "Unknown error" }));
-    throw new Error(errorData.message || `Failed to create booking: ${response.status}`);
+    throw surnameRefusal(errorData) ?? new Error(errorData.message || `Failed to create booking: ${response.status}`);
   }
 
   return response.json();

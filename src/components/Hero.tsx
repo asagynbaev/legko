@@ -16,6 +16,8 @@ import {
   type BookingSuggestion,
   normalizePhone
 } from '../api/psychologistMatchApi';
+import SurnameStep, { toPendingSurname, type PendingSurname } from './SurnameStep';
+import { ClientSurnameRequiredError, hasSurname, SURNAME_TEXTS } from '../lib/clientSurname';
 
 interface Message {
   id: string;
@@ -34,6 +36,7 @@ const Hero = () => {
   const [currentStreamingMessage, setCurrentStreamingMessage] = useState<string>('');
   const [currentStreamingMessageId, setCurrentStreamingMessageId] = useState<string | null>(null);
   const [formOpen, setFormOpen] = useState(false);
+  const [pendingSurname, setPendingSurname] = useState<PendingSurname | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -401,6 +404,18 @@ const Hero = () => {
       return;
     }
 
+    // Новая попытка заменяет отложенную: кнопка формы не должна отправить прежнее время
+    setPendingSurname(prev => prev && { ...prev, booking: bookingSuggestion });
+    // Нужна фамилия, а её нет — не отправляем, спрашиваем; выбранное время остаётся в pendingSurname
+    const askSurname = () => {
+      setPendingSurname(prev => toPendingSurname(prev, bookingSuggestion));
+      setMessages(prev => [...prev, { id: `booking-surname-${Date.now()}`, text: SURNAME_TEXTS.ask, sender: 'assistant' }]);
+    };
+    if (bookingSuggestion.requireClientSurname && !hasSurname(bookingSuggestion.clientName)) {
+      askSurname();
+      return;
+    }
+
     try {
       setIsLoading(true);
       const serviceDuration = 60;
@@ -422,6 +437,7 @@ const Hero = () => {
 
       if (bookingResponse.code === 200) {
         clearAnketa();
+        setPendingSurname(null);
         const successMessage: Message = {
           id: `booking-success-${Date.now()}`,
           text: '✅ Запись успешно создана! Мы свяжемся с вами для подтверждения.',
@@ -430,6 +446,10 @@ const Hero = () => {
         setMessages((prev) => [...prev, successMessage]);
       }
     } catch (err: unknown) {
+      if (err instanceof ClientSurnameRequiredError) {
+        askSurname();
+        return;
+      }
       console.error('Failed to create booking:', err);
       const errorMessage: Message = {
         id: `booking-error-${Date.now()}`,
@@ -578,6 +598,15 @@ const Hero = () => {
                   </div>
                 </div>
               </div>
+            )}
+
+            {pendingSurname && (
+              <SurnameStep
+                value={pendingSurname}
+                disabled={isLoading}
+                onChange={setPendingSurname}
+                onSubmit={handleCreateBooking}
+              />
             )}
 
             <div ref={messagesEndRef} />
