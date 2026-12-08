@@ -14,6 +14,8 @@ import {
 } from '../api/psychologistMatchApi';
 import { createPartnerBooking, getPartnerMasterSlots } from '../api/partnerApi';
 import { loadAnketaFields, clearAnketa } from '../lib/anketaBridge';
+import SurnameStep, { toPendingSurname, type PendingSurname } from './SurnameStep';
+import { ClientSurnameRequiredError, hasSurname, SURNAME_TEXTS } from '../lib/clientSurname';
 
 interface Message {
   id: string;
@@ -36,6 +38,7 @@ const ChatModal = ({ open, onClose }: ChatModalProps) => {
   const [error, setError] = useState<string | null>(null);
   const [currentStreamingMessage, setCurrentStreamingMessage] = useState<string>('');
   const [currentStreamingMessageId, setCurrentStreamingMessageId] = useState<string | null>(null);
+  const [pendingSurname, setPendingSurname] = useState<PendingSurname | null>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
@@ -323,6 +326,17 @@ const ChatModal = ({ open, onClose }: ChatModalProps) => {
 
   const handleCreateBooking = async (bs: BookingSuggestion) => {
     if (!bs.masterId || !bs.serviceIds || !bs.suggestedDate || !bs.suggestedTime || !bs.clientName || !bs.clientPhone) return;
+    // Новая попытка заменяет отложенную: кнопка формы не должна отправить прежнее время
+    setPendingSurname(prev => prev && { ...prev, booking: bs });
+    // Нужна фамилия, а её нет — не отправляем, спрашиваем; выбранное время остаётся в pendingSurname
+    const askSurname = () => {
+      setPendingSurname(prev => toPendingSurname(prev, bs));
+      setMessages(prev => [...prev, { id: `modal-booking-surname-${Date.now()}`, text: SURNAME_TEXTS.ask, sender: 'assistant' }]);
+    };
+    if (bs.requireClientSurname && !hasSurname(bs.clientName)) {
+      askSurname();
+      return;
+    }
     try {
       setIsLoading(true);
       const start = new Date(`${bs.suggestedDate}T${bs.suggestedTime}`);
@@ -343,6 +357,7 @@ const ChatModal = ({ open, onClose }: ChatModalProps) => {
 
       if (res.code === 200) {
         clearAnketa();
+        setPendingSurname(null);
         const d = res.data;
         let confirmText = `Запись подтверждена! Вы записаны к ${d.masterName} на ${d.appointmentDate} в ${d.startTime}.`;
         confirmText += d.meetingLink
@@ -357,6 +372,10 @@ const ChatModal = ({ open, onClose }: ChatModalProps) => {
         }]);
       }
     } catch (err: unknown) {
+      if (err instanceof ClientSurnameRequiredError) {
+        askSurname();
+        return;
+      }
       const errMsg = err instanceof Error ? err.message : 'Ошибка';
       if (errMsg.includes('409') || errMsg.toLowerCase().includes('занят')) {
         setMessages(prev => [...prev, {
@@ -533,6 +552,14 @@ const ChatModal = ({ open, onClose }: ChatModalProps) => {
                 </div>
               </div>
             </div>
+          )}
+          {pendingSurname && (
+            <SurnameStep
+              value={pendingSurname}
+              disabled={isLoading}
+              onChange={setPendingSurname}
+              onSubmit={handleCreateBooking}
+            />
           )}
           <div ref={messagesEndRef} />
         </div>
