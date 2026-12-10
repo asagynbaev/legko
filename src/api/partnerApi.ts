@@ -3,6 +3,7 @@
  */
 
 import { surnameRefusal } from '../lib/clientSurname';
+import { onlineCutoffRefusal } from '../lib/onlineCutoff';
 
 const BASE = '/api/partner';
 
@@ -26,7 +27,7 @@ async function partnerPost<T>(path: string, body: Record<string, unknown>, signa
   });
   if (!response.ok) {
     const data = await response.json().catch(() => ({ error: `Error ${response.status}` }));
-    throw surnameRefusal(data) ?? new Error(data.error || data.message || `Partner API ${path}: ${response.status}`);
+    throw surnameRefusal(data) ?? onlineCutoffRefusal(data) ?? new Error(data.error || data.message || `Partner API ${path}: ${response.status}`);
   }
   return response.json();
 }
