@@ -18,6 +18,7 @@ import {
 } from '../api/psychologistMatchApi';
 import SurnameStep, { toPendingSurname, type PendingSurname } from './SurnameStep';
 import { ClientSurnameRequiredError, hasSurname, SURNAME_TEXTS } from '../lib/clientSurname';
+import { OnlineCutoffError, onlineCutoffText } from '../lib/onlineCutoff';
 
 interface Message {
   id: string;
@@ -448,6 +449,15 @@ const Hero = () => {
     } catch (err: unknown) {
       if (err instanceof ClientSurnameRequiredError) {
         askSurname();
+        return;
+      }
+      if (err instanceof OnlineCutoffError) {
+        // Введённые имя/фамилия (pendingSurname) не трогаем: клиент называет другое время — оно заменит отложенное
+        setMessages((prev) => [...prev, {
+          id: `booking-cutoff-${Date.now()}`,
+          text: onlineCutoffText(err, bookingSuggestion.suggestedDate),
+          sender: 'assistant',
+        }]);
         return;
       }
       console.error('Failed to create booking:', err);

@@ -16,6 +16,7 @@ import { createPartnerBooking, getPartnerMasterSlots } from '../api/partnerApi';
 import { loadAnketaFields, clearAnketa } from '../lib/anketaBridge';
 import SurnameStep, { toPendingSurname, type PendingSurname } from './SurnameStep';
 import { ClientSurnameRequiredError, hasSurname, SURNAME_TEXTS } from '../lib/clientSurname';
+import { OnlineCutoffError, onlineCutoffText, noSlotsText } from '../lib/onlineCutoff';
 
 interface Message {
   id: string;
@@ -376,6 +377,15 @@ const ChatModal = ({ open, onClose }: ChatModalProps) => {
         askSurname();
         return;
       }
+      if (err instanceof OnlineCutoffError) {
+        // Введённые имя/фамилия (pendingSurname) не трогаем: клиент называет другое время — оно заменит отложенное
+        setMessages(prev => [...prev, {
+          id: `modal-booking-cutoff-${Date.now()}`,
+          text: onlineCutoffText(err, bs.suggestedDate),
+          sender: 'assistant',
+        }]);
+        return;
+      }
       const errMsg = err instanceof Error ? err.message : 'Ошибка';
       if (errMsg.includes('409') || errMsg.toLowerCase().includes('занят')) {
         setMessages(prev => [...prev, {
@@ -398,20 +408,26 @@ const ChatModal = ({ open, onClose }: ChatModalProps) => {
   const handleShowSlots = async (psychologistId: string, psychologistName: string) => {
     try {
       setIsLoading(true);
-      const today = new Date().toISOString().split('T')[0];
-      const res = await getPartnerMasterSlots(psychologistId, today, 7);
+      // «Сегодня» салона клиент не знает (в ответе слотов его нет), а UTC браузера может опережать/отставать.
+      // Просим со вчерашней UTC-даты с запасом: сервер не отдаёт время раньше границы записи, прошедшие и
+      // закрытые правилом дни приходят пустыми и отсеиваются. Показываем только дни со слотами из ответа.
+      const from = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+      const res = await getPartnerMasterSlots(psychologistId, from, 9);
 
       if (res.code === 200 && res.data) {
-        const days = Object.entries(res.data).filter(([, slots]) => slots.length > 0);
+        const days = Object.entries(res.data)
+          .filter(([, slots]) => slots.length > 0)
+          .sort(([a], [b]) => a.localeCompare(b))
+          .slice(0, 7);
         if (days.length === 0) {
           setMessages(prev => [...prev, {
             id: `modal-slots-${Date.now()}`,
-            text: `К сожалению, у ${psychologistName} нет свободных окошек на ближайшую неделю. Попробуйте выбрать другого специалиста.`,
+            text: noSlotsText(psychologistName),
             sender: 'assistant',
           }]);
         } else {
           const slotsText = days.map(([date, slots]) => {
-            const d = new Date(date);
+            const d = new Date(`${date}T00:00:00`); // местная полночь: без сдвига дня от UTC
             const dayName = d.toLocaleDateString('ru-RU', { weekday: 'short', day: 'numeric', month: 'short' });
             return `**${dayName}**: ${slots.join(', ')}`;
           }).join('\n');

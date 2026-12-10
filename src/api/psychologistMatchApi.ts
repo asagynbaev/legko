@@ -1,5 +1,6 @@
 import { config } from "@/config/env";
 import { surnameRefusal } from "../lib/clientSurname";
+import { onlineCutoffRefusal } from "../lib/onlineCutoff";
 
 const isServer = typeof window === 'undefined';
 const BASE_URL = isServer ? config.apiBaseUrl : "/api/proxy";
@@ -192,7 +193,7 @@ export async function createBooking(
 
   if (!response.ok) {
     const errorData = await response.json().catch(() => ({ message: "Unknown error" }));
-    throw surnameRefusal(errorData) ?? new Error(errorData.message || `Failed to create booking: ${response.status}`);
+    throw surnameRefusal(errorData) ?? onlineCutoffRefusal(errorData) ?? new Error(errorData.message || `Failed to create booking: ${response.status}`);
   }
 
   return response.json();
